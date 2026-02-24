@@ -3,6 +3,8 @@
 import asyncio
 import logging
 import os
+import shutil
+import time
 import uuid
 
 from fastapi import FastAPI, File, Form, UploadFile, HTTPException
@@ -16,6 +18,36 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(me
 logger = logging.getLogger(__name__)
 
 app = FastAPI(title="Old Books Pipeline", version="1.0.0")
+
+JOB_MAX_AGE_HOURS = 24
+
+
+async def cleanup_old_jobs():
+    """Delete completed/errored jobs older than JOB_MAX_AGE_HOURS."""
+    while True:
+        await asyncio.sleep(3600)  # check every hour
+        try:
+            if not os.path.exists(settings.jobs_dir):
+                continue
+            now = time.time()
+            cutoff = now - JOB_MAX_AGE_HOURS * 3600
+            for job_id in os.listdir(settings.jobs_dir):
+                job_dir = os.path.join(settings.jobs_dir, job_id)
+                if not os.path.isdir(job_dir):
+                    continue
+                job = JobState.load(settings.jobs_dir, job_id)
+                if not job:
+                    continue
+                if job.status in (JobStatus.DONE, JobStatus.ERROR) and job.created_at < cutoff:
+                    shutil.rmtree(job_dir, ignore_errors=True)
+                    logger.info(f"Cleaned up old job {job_id}")
+        except Exception as e:
+            logger.error(f"Cleanup error: {e}")
+
+
+@app.on_event("startup")
+async def startup():
+    asyncio.create_task(cleanup_old_jobs())
 
 
 @app.post("/api/upload")
