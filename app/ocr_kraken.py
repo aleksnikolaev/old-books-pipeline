@@ -35,7 +35,7 @@ class KrakenOCR(OCRProvider):
         """Download the Cyr02full model from Zenodo."""
         import urllib.request
         # Cyr02full_best — Church Slavonic + Old Russian model
-        url = "https://zenodo.org/records/10891900/files/Cyr02full_best.mlmodel"
+        url = "https://zenodo.org/records/7755483/files/Cyr02full_best.mlmodel?download=1"
         os.makedirs(os.path.dirname(self.model_path) or ".", exist_ok=True)
         logger.info(f"Downloading {url} -> {self.model_path}")
         urllib.request.urlretrieve(url, self.model_path)

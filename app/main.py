@@ -109,6 +109,45 @@ async def download_pdf(job_id: str):
     return FileResponse(pdf_path, filename=filename, media_type="application/pdf")
 
 
+@app.post("/api/process")
+async def process_local_file(
+    path: str = Form(...),
+    quality: str = Form(default="standard"),
+    title: str = Form(default=""),
+):
+    """Process a PDF already on the server (no upload needed)."""
+    try:
+        q = Quality(quality)
+    except ValueError:
+        raise HTTPException(400, f"Invalid quality: {quality}. Use: maximum, standard, economy")
+
+    if is_busy():
+        raise HTTPException(429, "Server is busy processing another job. Try again later.")
+
+    if not os.path.exists(path):
+        raise HTTPException(404, f"File not found: {path}")
+
+    if not path.lower().endswith(".pdf"):
+        raise HTTPException(400, "Only PDF files are accepted")
+
+    job_id = uuid.uuid4().hex[:12]
+    job_dir = os.path.join(settings.jobs_dir, job_id)
+    os.makedirs(job_dir, exist_ok=True)
+
+    # Symlink instead of copying
+    pdf_path = os.path.join(job_dir, "input.pdf")
+    os.symlink(os.path.abspath(path), pdf_path)
+
+    book_title = title or os.path.splitext(os.path.basename(path))[0]
+    job = JobState(job_id=job_id, quality=q.value, title=book_title)
+    job.save(settings.jobs_dir)
+
+    asyncio.create_task(run_pipeline(job))
+    logger.info(f"Job {job_id} created (local): quality={q.value}, path={path}")
+
+    return {"job_id": job_id, "status": "queued", "quality": q.value, "title": book_title}
+
+
 @app.get("/api/profiles")
 async def get_profiles():
     """List available quality profiles."""
