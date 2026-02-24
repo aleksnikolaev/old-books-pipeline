@@ -1,0 +1,21 @@
+[Unit]
+Description=Old Books Pipeline - OCR Translation Service
+After=network.target
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+WorkingDirectory=/opt/old-books-pipeline
+ExecStart=/opt/old-books-pipeline/.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8080
+Restart=always
+RestartSec=5
+MemoryMax=2G
+StandardOutput=journal
+StandardError=journal
+
+# Environment
+EnvironmentFile=/opt/old-books-pipeline/.env
+
+[Install]
+WantedBy=multi-user.target

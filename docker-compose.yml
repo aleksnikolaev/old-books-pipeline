@@ -1,0 +1,15 @@
+version: "3.8"
+
+services:
+  pipeline:
+    build: .
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./jobs:/app/jobs
+      - ./models:/app/models
+      - ./.env:/app/.env:ro
+    restart: unless-stopped
+    mem_limit: 2g
+    environment:
+      - PYTHONUNBUFFERED=1
