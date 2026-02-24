@@ -99,15 +99,20 @@ async def run_pipeline(job: JobState):
     quality = Quality(job.quality)
 
     try:
-        # Step 1: Extract pages
-        job.status = JobStatus.EXTRACTING
-        job.step = "Extracting pages from PDF..."
-        job.save(settings.jobs_dir)
+        # Step 1: Extract pages (skip if already done — resume support)
+        existing_pages = [f for f in os.listdir(pages_dir) if f.endswith('.jpg')] if os.path.exists(pages_dir) else []
+        if existing_pages:
+            total_pages = len(existing_pages)
+            logger.info(f"Job {job.job_id}: reusing {total_pages} extracted pages")
+        else:
+            job.status = JobStatus.EXTRACTING
+            job.step = "Extracting pages from PDF..."
+            job.save(settings.jobs_dir)
+            total_pages = await extract_pages(pdf_path, pages_dir)
+            logger.info(f"Job {job.job_id}: extracted {total_pages} pages")
 
-        total_pages = await extract_pages(pdf_path, pages_dir)
         job.total_pages = total_pages
         job.save(settings.jobs_dir)
-        logger.info(f"Job {job.job_id}: extracted {total_pages} pages")
 
         # Step 2: OCR
         job.status = JobStatus.OCR
@@ -116,7 +121,13 @@ async def run_pipeline(job: JobState):
 
         ocr_provider = get_ocr_provider(quality)
         translator = get_translate_provider(quality)
-        semaphore = asyncio.Semaphore(settings.max_concurrency)
+
+        # Kraken OCR = CPU-bound, sequential to avoid OOM.
+        # Vision AI = I/O-bound, can parallelize.
+        from app.ocr_kraken import KrakenOCR
+        is_local_ocr = isinstance(ocr_provider, KrakenOCR)
+        max_concurrent = 1 if is_local_ocr else settings.max_concurrency
+        semaphore = asyncio.Semaphore(max_concurrent)
         total_cost = 0.0
 
         async def process_page(page_num: int):
@@ -136,6 +147,7 @@ async def run_pipeline(job: JobState):
             async with semaphore:
                 try:
                     # OCR
+                    logger.info(f"Job {job.job_id}: OCR page {page_num}/{total_pages}")
                     ocr_result = await ocr_provider.ocr_page(image_path)
                     total_cost += ocr_result.cost
 
@@ -144,6 +156,11 @@ async def run_pipeline(job: JobState):
                         with open(f1_path, 'w', encoding='utf-8') as f:
                             f.write(ocr_result.format1)
 
+                    # Update progress after OCR (before translation)
+                    job.current_page = page_num
+                    job.estimated_cost = total_cost
+                    job.save(settings.jobs_dir)
+
                     # Translate if needed (standard/economy)
                     if translator and ocr_result.format1 and not ocr_result.format2:
                         job.status = JobStatus.TRANSLATING
@@ -151,14 +168,12 @@ async def run_pipeline(job: JobState):
                         total_cost += translate_result.cost
                         with open(f2_path, 'w', encoding='utf-8') as f:
                             f.write(translate_result.text)
+                        job.estimated_cost = total_cost
+                        job.save(settings.jobs_dir)
                     elif ocr_result.format2:
                         # Vision AI: format2 already included
                         with open(f2_path, 'w', encoding='utf-8') as f:
                             f.write(ocr_result.format2)
-
-                    job.current_page = page_num
-                    job.estimated_cost = total_cost
-                    job.save(settings.jobs_dir)
 
                 except Exception as e:
                     logger.error(f"Job {job.job_id}: page {page_num} failed: {e}")

@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import os
+import threading
 from pathlib import Path
 
 from app.providers import OCRProvider, OCRResult
@@ -11,7 +12,11 @@ logger = logging.getLogger(__name__)
 
 
 class KrakenOCR(OCRProvider):
-    """Kraken OCR with Church Slavonic model + baseline segmentation (offline, free)."""
+    """Kraken OCR with Church Slavonic model + baseline segmentation (offline, free).
+
+    Processes pages sequentially to avoid OOM on low-RAM servers.
+    Models are loaded once and reused (singleton pattern with thread lock).
+    """
 
     def __init__(
         self,
@@ -22,34 +27,40 @@ class KrakenOCR(OCRProvider):
         self.seg_model_path = seg_model_path
         self._rec_model = None
         self._seg_model = None
+        self._lock = threading.Lock()
+        self._loaded = False
 
     def _ensure_models(self):
-        """Load recognition and segmentation models on first use."""
-        if self._rec_model is not None:
+        """Load recognition and segmentation models once (thread-safe)."""
+        if self._loaded:
             return
 
-        # Download if missing
-        if not os.path.exists(self.model_path):
-            self._download_file(
-                "https://zenodo.org/records/7755483/files/Cyr02full_best.mlmodel?download=1",
-                self.model_path,
-            )
-        if not os.path.exists(self.seg_model_path):
-            self._download_file(
-                "https://zenodo.org/records/14602569/files/blla.mlmodel?download=1",
-                self.seg_model_path,
-            )
+        with self._lock:
+            if self._loaded:
+                return
 
-        from kraken.lib.models import load_any
-        from kraken.lib.vgsl import TorchVGSLModel
+            if not os.path.exists(self.model_path):
+                self._download_file(
+                    "https://zenodo.org/records/7755483/files/Cyr02full_best.mlmodel?download=1",
+                    self.model_path,
+                )
+            if not os.path.exists(self.seg_model_path):
+                self._download_file(
+                    "https://zenodo.org/records/14602569/files/blla.mlmodel?download=1",
+                    self.seg_model_path,
+                )
 
-        logger.info(f"Loading segmentation model: {self.seg_model_path}")
-        self._seg_model = TorchVGSLModel.load_model(self.seg_model_path)
+            from kraken.lib.models import load_any
+            from kraken.lib.vgsl import TorchVGSLModel
 
-        logger.info(f"Loading recognition model: {self.model_path}")
-        self._rec_model = load_any(self.model_path)
+            logger.info(f"Loading segmentation model: {self.seg_model_path}")
+            self._seg_model = TorchVGSLModel.load_model(self.seg_model_path)
 
-        logger.info("Kraken models loaded")
+            logger.info(f"Loading recognition model: {self.model_path}")
+            self._rec_model = load_any(self.model_path)
+
+            self._loaded = True
+            logger.info("Kraken models loaded (singleton)")
 
     def _download_file(self, url: str, path: str):
         """Download a file from URL."""
@@ -67,6 +78,7 @@ class KrakenOCR(OCRProvider):
 
     def _ocr_sync(self, image_path: str) -> str:
         """Synchronous OCR processing with baseline segmentation."""
+        import gc
         from PIL import Image
         from kraken import blla, rpred
 
@@ -74,11 +86,15 @@ class KrakenOCR(OCRProvider):
 
         im = Image.open(image_path)
 
-        # Baseline segmentation (NOT legacy pageseg which gives bbox)
+        # Baseline segmentation
         baseline_seg = blla.segment(im, model=self._seg_model)
 
-        # Recognize using baseline segmentation
+        # Recognize
         pred = rpred.rpred(self._rec_model, im, baseline_seg)
         lines = [record.prediction for record in pred]
+
+        # Free image memory
+        im.close()
+        gc.collect()
 
         return "\n".join(lines)

@@ -104,6 +104,48 @@ async def upload_pdf(
     }
 
 
+@app.post("/api/retry/{job_id}")
+async def retry_job(job_id: str):
+    """Retry a failed/stopped job. Resumes from where it left off."""
+    if is_busy():
+        raise HTTPException(429, "Server is busy processing another job.")
+
+    job = JobState.load(settings.jobs_dir, job_id)
+    if not job:
+        raise HTTPException(404, "Job not found")
+
+    # Reset state for retry
+    job.status = JobStatus.QUEUED
+    job.error = ""
+    job.step = "Retrying..."
+    job.save(settings.jobs_dir)
+
+    asyncio.create_task(run_pipeline(job))
+    logger.info(f"Job {job_id} retried")
+
+    return {"job_id": job_id, "status": "queued"}
+
+
+@app.get("/api/jobs")
+async def list_jobs():
+    """List all jobs with their status."""
+    jobs = []
+    if os.path.exists(settings.jobs_dir):
+        for job_id in sorted(os.listdir(settings.jobs_dir), reverse=True):
+            job = JobState.load(settings.jobs_dir, job_id)
+            if job:
+                jobs.append({
+                    "job_id": job.job_id,
+                    "status": job.status.value,
+                    "quality": job.quality,
+                    "title": job.title,
+                    "total_pages": job.total_pages,
+                    "current_page": job.current_page,
+                    "step": job.step,
+                })
+    return {"jobs": jobs}
+
+
 @app.get("/api/status/{job_id}")
 async def get_status(job_id: str):
     """Get job processing status."""
@@ -610,6 +652,20 @@ async function pollStatus(jobId) {
     await new Promise(r => setTimeout(r, 2000));
   }
 }
+
+// On page load: check for active jobs
+(async function checkActiveJobs() {
+  try {
+    const res = await fetch('/api/jobs');
+    const data = await res.json();
+    const active = data.jobs.find(j => !['done', 'error'].includes(j.status));
+    if (active) {
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Job in progress...';
+      showProgress(active.job_id);
+    }
+  } catch(e) {}
+})();
 </script>
 </body>
 </html>'''
