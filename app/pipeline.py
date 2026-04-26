@@ -290,7 +290,7 @@ async def _run_pipeline_inner(job: JobState):
                 format2_dir=format2_dir,
                 total_pages=total_pages,
                 library=canonical_lib,
-                threshold=0.55,
+                threshold=settings.canonical_match_threshold,
             )
             logger.info(
                 f"Job {job.job_id}: canonical lookup — "

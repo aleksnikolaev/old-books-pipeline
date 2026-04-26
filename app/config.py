@@ -10,6 +10,31 @@ class Quality(str, Enum):
     ECONOMY = "economy"
 
 
+# Pricing per 1M tokens: (input, output)
+# Update when Anthropic/OpenAI change pricing.
+MODEL_PRICING: dict[str, tuple[float, float]] = {
+    "claude-opus-4-20250514": (15.0, 75.0),
+    "claude-sonnet-4-20250514": (3.0, 15.0),
+    "claude-haiku-4-5-20251001": (0.80, 4.0),
+    "gpt-4o": (2.5, 10.0),
+    "gpt-4o-mini": (0.15, 0.60),
+}
+
+# Fallback pricing for unknown models (use Sonnet as safe default)
+DEFAULT_PRICING: tuple[float, float] = (3.0, 15.0)
+
+
+def get_pricing(model: str) -> tuple[float, float]:
+    """Get (input_price, output_price) per 1M tokens for a model."""
+    if model in MODEL_PRICING:
+        return MODEL_PRICING[model]
+    # Partial match (e.g. "claude-sonnet-4-20250514" matches "sonnet")
+    for key, pricing in MODEL_PRICING.items():
+        if key in model or model in key:
+            return pricing
+    return DEFAULT_PRICING
+
+
 class Settings(BaseSettings):
     # AI keys
     anthropic_api_key: str = ""
@@ -24,7 +49,11 @@ class Settings(BaseSettings):
 
     # Model overrides (optional)
     claude_vision_model: str = "claude-sonnet-4-20250514"
+    claude_sonnet_model: str = "claude-sonnet-4-20250514"
+    claude_haiku_model: str = "claude-haiku-4-5-20251001"
     openai_vision_model: str = "gpt-4o"
+    openai_translate_model: str = "gpt-4o"
+    openai_economy_model: str = "gpt-4o-mini"
 
     # Server
     host: str = "0.0.0.0"
@@ -43,6 +72,23 @@ class Settings(BaseSettings):
 
     # Concurrency
     max_concurrency: int = 5
+
+    # API call settings
+    api_timeout: float = 180.0
+    api_connect_timeout: float = 30.0
+    max_retries: int = 3
+    retry_backoff: list[int] = [5, 15, 30]
+    max_tokens: int = 4096
+
+    # PDF extraction
+    extract_dpi: int = 200
+
+    # Canonical matching thresholds
+    canonical_match_threshold: float = 0.55
+    canonical_patch_threshold: float = 0.95
+    verify_high_confidence: float = 0.85
+    verify_needs_review: float = 0.50
+    verify_auto_patch: float = 0.70
 
     model_config = {"env_file": ".env", "env_file_encoding": "utf-8"}
 

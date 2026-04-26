@@ -139,7 +139,7 @@ def load_library(path: str) -> list[CanonicalEntry]:
 # ---------------------------------------------------------------------------
 
 def lookup_page(page_text: str, library: list[CanonicalEntry],
-                threshold: float = 0.55) -> LookupResult:
+                threshold: float = None) -> LookupResult:
     """Find the best matching canonical entry for a page of OCR text.
 
     Args:
@@ -150,6 +150,10 @@ def lookup_page(page_text: str, library: list[CanonicalEntry],
     Returns:
         LookupResult with best match (or matched=False if none found).
     """
+    from app.config import settings
+    if threshold is None:
+        threshold = settings.canonical_match_threshold
+
     page_incipit = normalize(extract_incipit(page_text))
 
     if len(page_incipit) < 10:
@@ -193,12 +197,16 @@ def lookup_and_patch_dir(
     format2_dir: str,
     total_pages: int,
     library: list[CanonicalEntry],
-    threshold: float = 0.55,
+    threshold: float = None,
 ) -> dict:
     """Run canonical lookup on all pages and patch matches.
 
     Returns stats dict with counts.
     """
+    from app.config import settings
+    if threshold is None:
+        threshold = settings.canonical_match_threshold
+
     stats = {'total': 0, 'matched': 0, 'patched': 0, 'skipped': 0}
 
     for page_num in range(1, total_pages + 1):
@@ -219,8 +227,8 @@ def lookup_and_patch_dir(
         if result.matched:
             stats['matched'] += 1
 
-            # Only patch if similarity < 0.95 (if already near-perfect, don't touch)
-            if result.similarity < 0.95:
+            # Only patch if similarity < threshold (if already near-perfect, don't touch)
+            if result.similarity < settings.canonical_patch_threshold:
                 with open(f2_path, 'w', encoding='utf-8') as f:
                     f.write(result.canonical_text)
                 stats['patched'] += 1
