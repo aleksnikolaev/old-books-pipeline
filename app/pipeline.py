@@ -55,13 +55,13 @@ def get_ocr_provider(quality: Quality, book_type: BookType = BookType.GENERAL) -
     if quality == Quality.MAXIMUM or override in ("claude_vision", "openai_vision"):
         if override == "openai_vision" and settings.openai_api_key:
             from app.ocr_vision import OpenAIVisionOCR
-            return OpenAIVisionOCR(api_key=settings.openai_api_key, book_type=book_type)
+            return OpenAIVisionOCR(api_key=settings.openai_api_key, model=settings.openai_vision_model, book_type=book_type)
         if settings.anthropic_api_key:
             from app.ocr_vision import ClaudeVisionOCR
-            return ClaudeVisionOCR(api_key=settings.anthropic_api_key, book_type=book_type)
+            return ClaudeVisionOCR(api_key=settings.anthropic_api_key, model=settings.claude_vision_model, book_type=book_type)
         if settings.openai_api_key:
             from app.ocr_vision import OpenAIVisionOCR
-            return OpenAIVisionOCR(api_key=settings.openai_api_key, book_type=book_type)
+            return OpenAIVisionOCR(api_key=settings.openai_api_key, model=settings.openai_vision_model, book_type=book_type)
         raise ValueError("No API key available for Vision OCR (need ANTHROPIC_API_KEY or OPENAI_API_KEY)")
 
     # standard / economy → Kraken (book_type not relevant for OCR, only for translation)

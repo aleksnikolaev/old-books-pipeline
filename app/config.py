@@ -22,6 +22,10 @@ class Settings(BaseSettings):
     ocr_provider: str = ""
     translate_provider: str = ""
 
+    # Model overrides (optional)
+    claude_vision_model: str = "claude-sonnet-4-20250514"
+    openai_vision_model: str = "gpt-4o"
+
     # Server
     host: str = "0.0.0.0"
     port: int = 8080
