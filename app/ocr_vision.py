@@ -113,7 +113,11 @@ class ClaudeVisionOCR(OCRProvider):
 
                 input_tokens = response.usage.input_tokens
                 output_tokens = response.usage.output_tokens
-                cost = (input_tokens * 15.0 + output_tokens * 75.0) / 1_000_000
+                # Pricing per model (per 1M tokens)
+                if "opus" in self.model:
+                    cost = (input_tokens * 15.0 + output_tokens * 75.0) / 1_000_000
+                else:  # sonnet
+                    cost = (input_tokens * 3.0 + output_tokens * 15.0) / 1_000_000
 
                 return OCRResult(format1=format1, format2=format2, cost=cost)
 
