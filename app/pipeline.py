@@ -11,6 +11,10 @@ from app.providers import OCRProvider, TranslateProvider
 from app.extract_pages import extract_pages
 from app.build_html import build_combined_html
 from app.html_to_pdf import html_to_pdf
+from app.verify_canonical import verify_format2
+from app.book_classifier import BookType, classify_book_from_dir, BOOK_TYPE_LABELS
+from app.canonical_lookup import load_library, lookup_and_patch_dir
+from app.modernize import modernize_dir
 
 logger = logging.getLogger(__name__)
 
@@ -22,28 +26,28 @@ def is_busy() -> bool:
     return _active_job is not None
 
 
-def get_ocr_provider(quality: Quality) -> OCRProvider:
-    """Create OCR provider based on quality profile."""
+def get_ocr_provider(quality: Quality, book_type: BookType = BookType.GENERAL) -> OCRProvider:
+    """Create OCR provider based on quality profile and book type."""
     override = settings.ocr_provider
 
     if quality == Quality.MAXIMUM or override in ("claude_vision", "openai_vision"):
         if override == "openai_vision" and settings.openai_api_key:
             from app.ocr_vision import OpenAIVisionOCR
-            return OpenAIVisionOCR(api_key=settings.openai_api_key)
+            return OpenAIVisionOCR(api_key=settings.openai_api_key, book_type=book_type)
         if settings.anthropic_api_key:
             from app.ocr_vision import ClaudeVisionOCR
-            return ClaudeVisionOCR(api_key=settings.anthropic_api_key)
+            return ClaudeVisionOCR(api_key=settings.anthropic_api_key, book_type=book_type)
         if settings.openai_api_key:
             from app.ocr_vision import OpenAIVisionOCR
-            return OpenAIVisionOCR(api_key=settings.openai_api_key)
+            return OpenAIVisionOCR(api_key=settings.openai_api_key, book_type=book_type)
         raise ValueError("No API key available for Vision OCR (need ANTHROPIC_API_KEY or OPENAI_API_KEY)")
 
-    # standard / economy → Kraken
+    # standard / economy → Kraken (book_type not relevant for OCR, only for translation)
     from app.ocr_kraken import KrakenOCR
     return KrakenOCR(model_path=settings.kraken_model_path)
 
 
-def get_translate_provider(quality: Quality) -> TranslateProvider | None:
+def get_translate_provider(quality: Quality, book_type: BookType = BookType.GENERAL) -> TranslateProvider | None:
     """Create translation provider based on quality profile. None for maximum (included in OCR)."""
     if quality == Quality.MAXIMUM:
         return None
@@ -53,29 +57,29 @@ def get_translate_provider(quality: Quality) -> TranslateProvider | None:
     if override == "claude_sonnet" or (not override and quality == Quality.STANDARD):
         if settings.anthropic_api_key:
             from app.translate import ClaudeSonnetTranslator
-            return ClaudeSonnetTranslator(api_key=settings.anthropic_api_key)
+            return ClaudeSonnetTranslator(api_key=settings.anthropic_api_key, book_type=book_type)
         # Fallback to OpenAI
         if settings.openai_api_key:
             from app.translate import OpenAIGPT4oTranslator
-            return OpenAIGPT4oTranslator(api_key=settings.openai_api_key)
+            return OpenAIGPT4oTranslator(api_key=settings.openai_api_key, book_type=book_type)
 
     if override == "gpt4o":
         from app.translate import OpenAIGPT4oTranslator
-        return OpenAIGPT4oTranslator(api_key=settings.openai_api_key)
+        return OpenAIGPT4oTranslator(api_key=settings.openai_api_key, book_type=book_type)
 
     if override == "claude_haiku":
         from app.translate import ClaudeHaikuTranslator
-        return ClaudeHaikuTranslator(api_key=settings.anthropic_api_key)
+        return ClaudeHaikuTranslator(api_key=settings.anthropic_api_key, book_type=book_type)
 
     # economy default → GPT-4o mini
     if override == "gpt4o_mini" or (not override and quality == Quality.ECONOMY):
         if settings.openai_api_key:
             from app.translate import GPT4oMiniTranslator
-            return GPT4oMiniTranslator(api_key=settings.openai_api_key)
+            return GPT4oMiniTranslator(api_key=settings.openai_api_key, book_type=book_type)
         # Fallback to Claude Haiku
         if settings.anthropic_api_key:
             from app.translate import ClaudeHaikuTranslator
-            return ClaudeHaikuTranslator(api_key=settings.anthropic_api_key)
+            return ClaudeHaikuTranslator(api_key=settings.anthropic_api_key, book_type=book_type)
 
     raise ValueError("No API key available for translation")
 
@@ -114,13 +118,54 @@ async def run_pipeline(job: JobState):
         job.total_pages = total_pages
         job.save(settings.jobs_dir)
 
-        # Step 2: OCR
+        # Step 2: Book type detection
+        # First pass: OCR first 3 pages with generic prompt to classify book type
+        book_type = BookType.GENERAL
+        generic_ocr = get_ocr_provider(quality, BookType.GENERAL)
+        sample_pages = min(total_pages, 5)
+
         job.status = JobStatus.OCR
-        job.step = "Running OCR..."
+        job.step = "Detecting book type..."
         job.save(settings.jobs_dir)
 
-        ocr_provider = get_ocr_provider(quality)
-        translator = get_translate_provider(quality)
+        for p in range(1, sample_pages + 1):
+            f2_path = os.path.join(format2_dir, f"page_{p:04d}.txt")
+            if os.path.exists(f2_path) and os.path.getsize(f2_path) > 0:
+                continue
+            image_path = os.path.join(pages_dir, f"page_{p:04d}.jpg")
+            if not os.path.exists(image_path):
+                continue
+            try:
+                ocr_result = await generic_ocr.ocr_page(image_path)
+                if ocr_result.format1:
+                    f1_path = os.path.join(format1_dir, f"page_{p:04d}.txt")
+                    with open(f1_path, 'w', encoding='utf-8') as f:
+                        f.write(ocr_result.format1)
+                if ocr_result.format2:
+                    with open(f2_path, 'w', encoding='utf-8') as f:
+                        f.write(ocr_result.format2)
+                job.current_page = p
+                job.estimated_cost = ocr_result.cost
+                job.save(settings.jobs_dir)
+            except Exception as e:
+                logger.warning(f"Job {job.job_id}: sample page {p} failed: {e}")
+
+        # Use saved book_type if resuming, otherwise classify
+        if job.book_type and job.book_type != "general":
+            book_type = BookType(job.book_type)
+            logger.info(f"Job {job.job_id}: resumed with book type = {book_type.value}")
+        else:
+            book_type = classify_book_from_dir(format2_dir, total_pages)
+            job.book_type = book_type.value
+            job.save(settings.jobs_dir)
+        logger.info(f"Job {job.job_id}: book type = {book_type.value} ({BOOK_TYPE_LABELS[book_type]})")
+
+        # Step 3: OCR remaining pages with type-specific prompt
+        job.step = f"OCR ({BOOK_TYPE_LABELS[book_type]})..."
+        job.save(settings.jobs_dir)
+
+        ocr_provider = get_ocr_provider(quality, book_type)
+        translator = get_translate_provider(quality, book_type)
 
         # Kraken OCR = CPU-bound, sequential to avoid OOM.
         # Vision AI = I/O-bound, can parallelize.
@@ -177,16 +222,74 @@ async def run_pipeline(job: JobState):
 
                 except Exception as e:
                     logger.error(f"Job {job.job_id}: page {page_num} failed: {e}")
-                    # Write error marker so page can be retried
-                    raise
 
-        # Process pages with concurrency control
-        tasks = [process_page(p) for p in range(1, total_pages + 1)]
-        await asyncio.gather(*tasks, return_exceptions=True)
+        # Process pages in batches to avoid creating thousands of coroutines
+        batch_size = max_concurrent * 4
+        failed_pages = []
+        for batch_start in range(1, total_pages + 1, batch_size):
+            batch_end = min(batch_start + batch_size, total_pages + 1)
+            tasks = [process_page(p) for p in range(batch_start, batch_end)]
+            results = await asyncio.gather(*tasks, return_exceptions=True)
+            for i, result in enumerate(results):
+                if isinstance(result, Exception):
+                    failed_pages.append(batch_start + i)
+
+        if failed_pages:
+            logger.warning(f"Job {job.job_id}: {len(failed_pages)} pages failed: {failed_pages[:20]}...")
 
         logger.info(f"Job {job.job_id}: OCR complete, cost=${total_cost:.4f}")
 
-        # Step 3: Build HTML
+        # Step 3a: Canonical lookup — replace OCR text with known canonical versions
+        job.step = "Matching against canonical text library..."
+        job.save(settings.jobs_dir)
+
+        canonical_lib = load_library(settings.canonical_library_path)
+        if canonical_lib:
+            lookup_stats = lookup_and_patch_dir(
+                format2_dir=format2_dir,
+                total_pages=total_pages,
+                library=canonical_lib,
+                threshold=0.55,
+            )
+            logger.info(
+                f"Job {job.job_id}: canonical lookup — "
+                f"{lookup_stats['matched']}/{lookup_stats['total']} matched, "
+                f"{lookup_stats['patched']} patched"
+            )
+        else:
+            logger.info(f"Job {job.job_id}: no canonical library found, skipping lookup")
+
+        # Step 3b: Modernize — convert remaining Church Slavonic forms to modern Russian
+        job.step = "Modernizing to contemporary Russian..."
+        job.save(settings.jobs_dir)
+
+        modernized_count = modernize_dir(format2_dir, total_pages)
+        logger.info(f"Job {job.job_id}: modernized {modernized_count} pages")
+
+        # Step 3c: Verify against canonical texts (azbyka.ru, orthlib.info)
+        job.status = JobStatus.VERIFYING
+        job.step = "Verifying against canonical liturgical texts..."
+        job.save(settings.jobs_dir)
+
+        verify_report_path = os.path.join(job_dir, "verification_report.json")
+        try:
+            verify_report = await verify_format2(
+                format2_dir=format2_dir,
+                total_pages=total_pages,
+                report_path=verify_report_path,
+                auto_patch=True,
+            )
+            logger.info(
+                f"Job {job.job_id}: verification done — "
+                f"{verify_report.pages_with_matches} pages matched, "
+                f"{verify_report.high_confidence} high confidence, "
+                f"{verify_report.needs_review} need review"
+            )
+        except Exception as e:
+            logger.warning(f"Job {job.job_id}: verification failed (non-fatal): {e}")
+            # Verification is non-fatal — continue to HTML build
+
+        # Step 4: Build HTML
         job.status = JobStatus.BUILDING_HTML
         job.step = "Building book HTML..."
         job.save(settings.jobs_dir)
@@ -199,7 +302,7 @@ async def run_pipeline(job: JobState):
         )
         logger.info(f"Job {job.job_id}: HTML built")
 
-        # Step 4: Build PDF
+        # Step 5: Build PDF
         job.status = JobStatus.BUILDING_PDF
         job.step = "Rendering PDF..."
         job.save(settings.jobs_dir)
