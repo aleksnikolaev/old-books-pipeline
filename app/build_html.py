@@ -1,10 +1,12 @@
 """Build a single combined HTML file from translated text pages.
 
-Adapted from /project/old-books/build_combined_html.py — parameterized for pipeline use.
-Uses PT Serif (Google Fonts) for readable book typography.
+Uses content auto-detection to identify and render structured data
+(calendars, Paschal tables, lunar ephemeris) as clean HTML tables.
+Prose pages render with book-quality typography (PT Serif, drop caps, rubrics).
 """
 
 import os
+import logging
 import html as html_mod
 
 from app.book_common import (
@@ -12,11 +14,30 @@ from app.book_common import (
     is_red_line, is_table_line, strip_rubric_tags,
     process_rubric_tags_html, apply_red_inline_html,
 )
+from app.content_classifier import (
+    ContentType, classify_all_pages, extract_structured_data,
+    render_paschal_table_html, render_lunar_tables_html, render_colophon_html,
+    render_calendar_html,
+)
+
+logger = logging.getLogger(__name__)
+
+
+# ============================================================
+# TOC
+# ============================================================
+
+REF_ANCHORS = {
+    'Пасхалия': 'ref-paschal',
+    'Лунное течение': 'ref-lunar',
+    'Послесловие': 'ref-colophon',
+}
 
 
 def scan_toc(pages_data: list[tuple[int, str]]) -> list[tuple[int, str]]:
     """First pass: collect section titles for table of contents."""
     toc = []
+    seen_titles = set()
     for page_num, text in pages_data:
         for line in text.split('\n'):
             line = line.strip()
@@ -28,9 +49,27 @@ def scan_toc(pages_data: list[tuple[int, str]]) -> list[tuple[int, str]]:
                 clean = strip_rubric_tags(line).strip()
                 if clean.lower() in ('месяц', 'месяц.', 'месяца'):
                     continue
+                # Skip duplicate titles (e.g. multiple TOC pages in Каноник)
+                title_key = clean.lower()[:50]
+                if title_key in seen_titles:
+                    continue
+                seen_titles.add(title_key)
                 toc.append((page_num, clean))
     return toc
 
+
+def build_toc_html(toc: list[tuple[int, str]]) -> str:
+    items = []
+    for page_num, title in toc:
+        escaped = html_mod.escape(title)
+        anchor = REF_ANCHORS.get(title, f's{page_num}')
+        items.append(f'  <li><a href="#{anchor}">{escaped}</a></li>')
+    return '\n'.join(items)
+
+
+# ============================================================
+# Page rendering (prose pages)
+# ============================================================
 
 def generate_page_content(page_num: int, text: str, section_ids: set) -> str:
     lines = text.split('\n')
@@ -113,31 +152,201 @@ def generate_page_content(page_num: int, text: str, section_ids: set) -> str:
 
     ornament = ''
     if is_section:
-        ornament = '<div class="section-break"></div>\n<div class="ornament-top"><div class="deco">\u2766 \u273e \u2767 \u273f \u2766 \u273e \u2767 \u273f \u2766 \u273e \u2767 \u273f \u2766</div></div>\n'
+        ornament = (
+            '<div class="section-break"></div>\n'
+            '<div class="ornament-top"><div class="deco">'
+            '\u2766 \u273e \u2767 \u273f \u2766 \u273e \u2767 \u273f '
+            '\u2766 \u273e \u2767 \u273f \u2766</div></div>\n'
+        )
 
     content = '\n'.join(body_parts)
     return f'{ornament}{content}'
 
 
-def build_toc_html(toc: list[tuple[int, str]]) -> str:
-    items = []
-    for page_num, title in toc:
-        escaped = html_mod.escape(title)
-        items.append(f'  <li><a href="#s{page_num}">{escaped}</a></li>')
-    return '\n'.join(items)
+# ============================================================
+# Main builder
+# ============================================================
+
+# CSS for the complete book layout
+EXTRA_CSS = """
+  /* === Reference tables (пасхалия, лунные) === */
+  .ref-note {
+    font-size: 15px;
+    color: #555;
+    line-height: 1.6;
+    margin: 8px 0;
+    text-align: justify;
+  }
+  .ref-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 12px 0 24px 0;
+    font-size: 14px;
+    line-height: 1.4;
+  }
+  .ref-table thead th {
+    background: #3a3a5c;
+    color: #fff;
+    font-weight: bold;
+    padding: 6px 8px;
+    text-align: center;
+    font-size: 13px;
+    letter-spacing: 0.5px;
+  }
+  .ref-table tbody tr {
+    border-bottom: 1px solid #e0d8c8;
+  }
+  .ref-table tbody tr:nth-child(even) {
+    background: #f8f6f2;
+  }
+  .ref-table tbody td {
+    padding: 4px 8px;
+    vertical-align: top;
+  }
+  .ref-num {
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+  .ref-letter {
+    text-align: center;
+    font-weight: bold;
+    color: #8b1a1a;
+  }
+  .ref-leap {
+    background: #f0e8d8 !important;
+  }
+  .ref-new td:last-child {
+    color: #2a6e2a;
+    font-weight: bold;
+  }
+  .ref-wane td:last-child {
+    color: #8b6914;
+  }
+  .lunar-table {
+    max-width: 500px;
+    margin-left: auto;
+    margin-right: auto;
+  }
+
+  /* === Calendar table (месяцеслов) === */
+  .cal-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 12px 0 24px 0;
+    font-size: 15px;
+    line-height: 1.5;
+  }
+  .cal-table thead th {
+    background: #8b1a1a;
+    color: #fff;
+    font-weight: bold;
+    padding: 6px 10px;
+    text-align: left;
+    font-size: 14px;
+    letter-spacing: 1px;
+  }
+  .cal-table thead th:first-child {
+    width: 45px;
+    text-align: center;
+  }
+  .cal-table thead th:last-child {
+    width: 130px;
+    text-align: center;
+  }
+  .cal-table tbody tr {
+    border-bottom: 1px solid #e0d8c8;
+  }
+  .cal-table tbody tr:nth-child(even) {
+    background: #f8f4ec;
+  }
+  .cal-table tbody tr.rank-great {
+    background: #fdf0e8;
+  }
+  .cal-table tbody tr.rank-mid {
+    background: #f9f5e0;
+  }
+  .cal-day {
+    text-align: center;
+    font-weight: bold;
+    color: #8b1a1a;
+    padding: 5px 8px;
+    vertical-align: top;
+    font-size: 16px;
+  }
+  .cal-saints {
+    padding: 5px 10px;
+    vertical-align: top;
+  }
+  .cal-type {
+    text-align: center;
+    padding: 5px 8px;
+    vertical-align: top;
+    font-size: 13px;
+  }
+  .cal-rank {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 3px;
+    font-size: 12px;
+  }
+  .rank-great .cal-rank {
+    background: #b22222;
+    color: #fff;
+  }
+  .rank-mid .cal-rank {
+    background: #d4a017;
+    color: #fff;
+  }
+  .rank-small .cal-rank {
+    background: #8a9a68;
+    color: #fff;
+  }
+"""
 
 
 def build_combined_html(
     format2_dir: str,
     output_path: str,
     total_pages: int,
-    title: str = "Часослов",
+    title: str = "КНИГА",
     subtitle: str = "Перевод на современный русский язык",
+    calendar_data: dict = None,
 ) -> str:
-    """Build combined book-quality HTML. Returns output path."""
-    # First pass: read all pages
+    """Build combined book-quality HTML with auto-detected content types.
+
+    Args:
+        format2_dir: Directory with page_XXXX.txt files (Format 2 = translation)
+        output_path: Where to write the HTML
+        total_pages: Total number of pages
+        title: Book title for title page
+        subtitle: Subtitle for title page
+        calendar_data: Pre-extracted calendar JSON (optional, for AI-extracted calendars)
+    """
+    # Step 1: Classify all pages
+    logger.info(f"Classifying {total_pages} pages...")
+    classifications = classify_all_pages(format2_dir, total_pages)
+
+    # Log classification summary
+    type_counts = {}
+    for t in classifications.values():
+        type_counts[t] = type_counts.get(t, 0) + 1
+    logger.info(f"Classification: {type_counts}")
+
+    # Step 2: Extract structured data from non-prose pages
+    logger.info("Extracting structured data...")
+    structured = extract_structured_data(format2_dir, classifications)
+    logger.info(
+        f"Extracted: {len(structured['paschal_tables'])} paschal rows, "
+        f"{len(structured['lunar_ephemeris'])} lunar cycles, "
+        f"colophon={'yes' if structured['colophon'] else 'no'}"
+    )
+
+    # Step 3: Read prose pages
     pages_data = []
     for page_num in range(1, total_pages + 1):
+        ct = classifications.get(page_num, ContentType.BLANK)
+        if ct != ContentType.PROSE:
+            continue
         fpath = os.path.join(format2_dir, f"page_{page_num:04d}.txt")
         if not os.path.exists(fpath):
             continue
@@ -148,15 +357,34 @@ def build_combined_html(
             continue
         pages_data.append((page_num, text))
 
-    # Scan TOC
+    # Step 4: Build TOC from prose pages
     toc = scan_toc(pages_data)
     section_ids = {page_num for page_num, _ in toc}
 
-    # Second pass: generate pages
+    # Step 5: Generate prose page HTML
     pages = []
-    for i, (page_num, text) in enumerate(pages_data):
+    for page_num, text in pages_data:
         pages.append(generate_page_content(page_num, text, section_ids))
 
+    # Step 6: Append structured sections
+    if structured.get('calendar'):
+        toc.append((0, 'Соборник'))
+        pages.append(render_calendar_html(structured['calendar']))
+        logger.info(f"Calendar: {len(structured['calendar'])} months rendered")
+
+    if structured['paschal_tables']:
+        toc.append((0, 'Пасхалия'))
+        pages.append(render_paschal_table_html(structured['paschal_tables']))
+
+    if structured['lunar_ephemeris']:
+        toc.append((0, 'Лунное течение'))
+        pages.append(render_lunar_tables_html(structured['lunar_ephemeris']))
+
+    if structured['colophon']:
+        toc.append((0, 'Послесловие'))
+        pages.append(render_colophon_html(structured['colophon']))
+
+    # Step 7: Build final HTML
     toc_html = build_toc_html(toc)
     all_pages = '\n'.join(pages)
 
@@ -185,8 +413,8 @@ def build_combined_html(
     max-width: 150mm;
     margin: 0 auto;
     padding: 20mm 30mm;
-    -webkit-hyphens: auto;
-    hyphens: auto;
+    -webkit-hyphens: none;
+    hyphens: none;
   }}
 
   .title-page {{
@@ -337,15 +565,6 @@ def build_combined_html(
 
   .red {{ color: #b22222; }}
 
-  .page-marker {{
-    text-align: right;
-    font-size: 11px;
-    color: #aaa;
-    margin: 6px 0 10px 0;
-    border-bottom: 1px dotted #ddd;
-    padding-bottom: 4px;
-  }}
-
   .spacer {{ height: 6px; }}
 
   .clearfix {{
@@ -356,6 +575,8 @@ def build_combined_html(
     display: table;
     clear: both;
   }}
+
+{EXTRA_CSS}
 
   @media print {{
     body {{
@@ -394,4 +615,5 @@ def build_combined_html(
     with open(output_path, 'w', encoding='utf-8') as f:
         f.write(combined_html)
 
+    logger.info(f"HTML built: {output_path} ({os.path.getsize(output_path) / 1024:.0f} KB)")
     return output_path

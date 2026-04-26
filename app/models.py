@@ -13,6 +13,7 @@ class JobStatus(str, Enum):
     EXTRACTING = "extracting"
     OCR = "ocr"
     TRANSLATING = "translating"
+    VERIFYING = "verifying"
     BUILDING_HTML = "building_html"
     BUILDING_PDF = "building_pdf"
     DONE = "done"
@@ -31,6 +32,7 @@ class JobState:
     error: str = ""
     created_at: float = field(default_factory=time.time)
     estimated_cost: float = 0.0
+    book_type: str = "general"
 
     def to_dict(self) -> dict:
         d = asdict(self)
