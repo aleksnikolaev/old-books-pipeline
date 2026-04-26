@@ -18,5 +18,5 @@ Clean modern Russian translation:
 - Do NOT add any commentary, explanations, or notes
 - Do NOT add page numbers or headers
 - Output ONLY the translated text
-- If text is marked [?] (unclear), keep the marker
+- If text is unclear, skip it — do NOT output [?] markers
 - Psalms, prayers, and hymns should use accepted modern Russian liturgical translations

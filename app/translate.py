@@ -6,22 +6,20 @@ import anthropic
 import openai
 
 from app.providers import TranslateProvider, TranslateResult
+from app.book_classifier import BookType, get_translate_prompt_for_book_type
 
 
-PROMPT_PATH = Path(__file__).parent / "prompts" / "translate.md"
-
-
-def _load_prompt() -> str:
-    return PROMPT_PATH.read_text(encoding="utf-8")
+def _load_prompt(book_type: BookType = BookType.GENERAL) -> str:
+    return get_translate_prompt_for_book_type(book_type)
 
 
 class ClaudeSonnetTranslator(TranslateProvider):
     """Claude Sonnet for high-quality translation."""
 
-    def __init__(self, api_key: str, model: str = "claude-sonnet-4-20250514"):
+    def __init__(self, api_key: str, model: str = "claude-sonnet-4-20250514", book_type: BookType = BookType.GENERAL):
         self.client = anthropic.AsyncAnthropic(api_key=api_key)
         self.model = model
-        self.system_prompt = _load_prompt()
+        self.system_prompt = _load_prompt(book_type)
 
     async def translate(self, church_slavonic_text: str) -> TranslateResult:
         response = await self.client.messages.create(
@@ -42,10 +40,10 @@ class ClaudeSonnetTranslator(TranslateProvider):
 class ClaudeHaikuTranslator(TranslateProvider):
     """Claude Haiku for economy translation."""
 
-    def __init__(self, api_key: str, model: str = "claude-haiku-4-5-20251001"):
+    def __init__(self, api_key: str, model: str = "claude-haiku-4-5-20251001", book_type: BookType = BookType.GENERAL):
         self.client = anthropic.AsyncAnthropic(api_key=api_key)
         self.model = model
-        self.system_prompt = _load_prompt()
+        self.system_prompt = _load_prompt(book_type)
 
     async def translate(self, church_slavonic_text: str) -> TranslateResult:
         response = await self.client.messages.create(
@@ -66,10 +64,10 @@ class ClaudeHaikuTranslator(TranslateProvider):
 class OpenAIGPT4oTranslator(TranslateProvider):
     """GPT-4o for standard-quality translation."""
 
-    def __init__(self, api_key: str, model: str = "gpt-4o"):
+    def __init__(self, api_key: str, model: str = "gpt-4o", book_type: BookType = BookType.GENERAL):
         self.client = openai.AsyncOpenAI(api_key=api_key)
         self.model = model
-        self.system_prompt = _load_prompt()
+        self.system_prompt = _load_prompt(book_type)
 
     async def translate(self, church_slavonic_text: str) -> TranslateResult:
         response = await self.client.chat.completions.create(
@@ -90,10 +88,10 @@ class OpenAIGPT4oTranslator(TranslateProvider):
 class GPT4oMiniTranslator(TranslateProvider):
     """GPT-4o mini for economy translation."""
 
-    def __init__(self, api_key: str, model: str = "gpt-4o-mini"):
+    def __init__(self, api_key: str, model: str = "gpt-4o-mini", book_type: BookType = BookType.GENERAL):
         self.client = openai.AsyncOpenAI(api_key=api_key)
         self.model = model
-        self.system_prompt = _load_prompt()
+        self.system_prompt = _load_prompt(book_type)
 
     async def translate(self, church_slavonic_text: str) -> TranslateResult:
         response = await self.client.chat.completions.create(
