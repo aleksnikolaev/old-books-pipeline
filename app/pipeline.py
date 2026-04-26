@@ -18,12 +18,34 @@ from app.modernize import modernize_dir
 
 logger = logging.getLogger(__name__)
 
-# Active job tracking (one at a time)
+# Active job tracking (one at a time, race-safe)
+_pipeline_lock = asyncio.Lock()
 _active_job: str | None = None
 
 
 def is_busy() -> bool:
-    return _active_job is not None
+    return _pipeline_lock.locked()
+
+
+def validate_api_keys():
+    """Validate that required API keys are configured. Call at startup."""
+    errors = []
+    if not settings.anthropic_api_key and not settings.openai_api_key:
+        errors.append("At least one API key required: ANTHROPIC_API_KEY or OPENAI_API_KEY")
+    override = settings.ocr_provider
+    if override == "claude_vision" and not settings.anthropic_api_key:
+        errors.append("OCR_PROVIDER=claude_vision requires ANTHROPIC_API_KEY")
+    if override == "openai_vision" and not settings.openai_api_key:
+        errors.append("OCR_PROVIDER=openai_vision requires OPENAI_API_KEY")
+    tp = settings.translate_provider
+    if tp == "claude_sonnet" and not settings.anthropic_api_key:
+        errors.append("TRANSLATE_PROVIDER=claude_sonnet requires ANTHROPIC_API_KEY")
+    if tp == "claude_haiku" and not settings.anthropic_api_key:
+        errors.append("TRANSLATE_PROVIDER=claude_haiku requires ANTHROPIC_API_KEY")
+    if tp in ("gpt4o", "gpt4o_mini") and not settings.openai_api_key:
+        errors.append(f"TRANSLATE_PROVIDER={tp} requires OPENAI_API_KEY")
+    if errors:
+        raise ValueError("Configuration errors:\n  " + "\n  ".join(errors))
 
 
 def get_ocr_provider(quality: Quality, book_type: BookType = BookType.GENERAL) -> OCRProvider:
@@ -87,7 +109,21 @@ def get_translate_provider(quality: Quality, book_type: BookType = BookType.GENE
 async def run_pipeline(job: JobState):
     """Run the full pipeline for a job."""
     global _active_job
-    _active_job = job.job_id
+
+    if _pipeline_lock.locked():
+        job.status = JobStatus.ERROR
+        job.error = "Another job is already running"
+        job.save(settings.jobs_dir)
+        return
+
+    async with _pipeline_lock:
+        _active_job = job.job_id
+        await _run_pipeline_inner(job)
+
+
+async def _run_pipeline_inner(job: JobState):
+    """Inner pipeline logic, called under _pipeline_lock."""
+    global _active_job
 
     job_dir = os.path.join(settings.jobs_dir, job.job_id)
     pages_dir = os.path.join(job_dir, "pages")
@@ -174,6 +210,7 @@ async def run_pipeline(job: JobState):
         max_concurrent = 1 if is_local_ocr else settings.max_concurrency
         semaphore = asyncio.Semaphore(max_concurrent)
         total_cost = 0.0
+        total_cost_lock = asyncio.Lock()
 
         async def process_page(page_num: int):
             nonlocal total_cost
@@ -194,7 +231,8 @@ async def run_pipeline(job: JobState):
                     # OCR
                     logger.info(f"Job {job.job_id}: OCR page {page_num}/{total_pages}")
                     ocr_result = await ocr_provider.ocr_page(image_path)
-                    total_cost += ocr_result.cost
+                    async with total_cost_lock:
+                        total_cost += ocr_result.cost
 
                     # Save format1
                     if ocr_result.format1:
@@ -210,7 +248,8 @@ async def run_pipeline(job: JobState):
                     if translator and ocr_result.format1 and not ocr_result.format2:
                         job.status = JobStatus.TRANSLATING
                         translate_result = await translator.translate(ocr_result.format1)
-                        total_cost += translate_result.cost
+                        async with total_cost_lock:
+                            total_cost += translate_result.cost
                         with open(f2_path, 'w', encoding='utf-8') as f:
                             f.write(translate_result.text)
                         job.estimated_cost = total_cost

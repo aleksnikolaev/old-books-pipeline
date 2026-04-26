@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 
 from app.config import Quality, QUALITY_INFO, settings
 from app.models import JobState, JobStatus
-from app.pipeline import is_busy, run_pipeline
+from app.pipeline import is_busy, run_pipeline, validate_api_keys
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger(__name__)
@@ -47,6 +47,7 @@ async def cleanup_old_jobs():
 
 @app.on_event("startup")
 async def startup():
+    validate_api_keys()
     asyncio.create_task(cleanup_old_jobs())
 
 
@@ -76,11 +77,11 @@ async def upload_pdf(
     job_dir = os.path.join(settings.jobs_dir, job_id)
     os.makedirs(job_dir, exist_ok=True)
 
-    # Save uploaded PDF
+    # Save uploaded PDF (chunked to avoid loading entire file into memory)
     pdf_path = os.path.join(job_dir, "input.pdf")
-    content = await file.read()
     with open(pdf_path, "wb") as f:
-        f.write(content)
+        while chunk := await file.read(8 * 1024 * 1024):  # 8 MB chunks
+            f.write(chunk)
 
     # Initialize job state
     book_title = title or os.path.splitext(file.filename)[0]
@@ -198,19 +199,27 @@ async def process_local_file(
     if is_busy():
         raise HTTPException(429, "Server is busy processing another job. Try again later.")
 
-    if not os.path.exists(path):
+    # Path traversal prevention: resolve symlinks and verify against whitelist
+    resolved = os.path.realpath(path)
+    if not any(resolved.startswith(os.path.realpath(ap)) for ap in settings.allowed_paths):
+        raise HTTPException(
+            403,
+            f"Access denied: path must be under one of {settings.allowed_paths}",
+        )
+
+    if not os.path.exists(resolved):
         raise HTTPException(404, f"File not found: {path}")
 
-    if not path.lower().endswith(".pdf"):
+    if not resolved.lower().endswith(".pdf"):
         raise HTTPException(400, "Only PDF files are accepted")
 
     job_id = uuid.uuid4().hex[:12]
     job_dir = os.path.join(settings.jobs_dir, job_id)
     os.makedirs(job_dir, exist_ok=True)
 
-    # Symlink instead of copying
+    # Symlink instead of copying (use resolved path to prevent symlink attacks)
     pdf_path = os.path.join(job_dir, "input.pdf")
-    os.symlink(os.path.abspath(path), pdf_path)
+    os.symlink(resolved, pdf_path)
 
     book_title = title or os.path.splitext(os.path.basename(path))[0]
     job = JobState(job_id=job_id, quality=q.value, title=book_title)
@@ -220,6 +229,15 @@ async def process_local_file(
     logger.info(f"Job {job_id} created (local): quality={q.value}, path={path}")
 
     return {"job_id": job_id, "status": "queued", "quality": q.value, "title": book_title}
+
+
+@app.get("/api/verification/{job_id}")
+async def get_verification_report(job_id: str):
+    """Get canonical text verification report for a job."""
+    report_path = os.path.join(settings.jobs_dir, job_id, "verification_report.json")
+    if not os.path.exists(report_path):
+        raise HTTPException(404, "Verification report not found (job may still be processing)")
+    return FileResponse(report_path, media_type="application/json")
 
 
 @app.get("/api/profiles")

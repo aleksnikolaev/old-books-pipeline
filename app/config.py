@@ -31,6 +31,12 @@ class Settings(BaseSettings):
     jobs_dir: str = "jobs"
     fonts_dir: str = "fonts"
 
+    # Canonical reference library (pre-built from accepted deliverables)
+    canonical_library_path: str = "canonical_library.json"
+
+    # Allowed base directories for /api/process (path traversal prevention)
+    allowed_paths: list[str] = ["/opt/old-books-pipeline", "/tmp"]
+
     # Concurrency
     max_concurrency: int = 5
 
