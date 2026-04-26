@@ -8,7 +8,7 @@ import os
 
 import fitz  # PyMuPDF
 
-DPI = 200
+from app.config import settings
 
 
 def extract_pages_sync(pdf_path: str, output_dir: str) -> int:
@@ -17,10 +17,11 @@ def extract_pages_sync(pdf_path: str, output_dir: str) -> int:
 
     doc = fitz.open(pdf_path)
     total = len(doc)
+    dpi = settings.extract_dpi
 
     for i in range(total):
         page = doc[i]
-        mat = fitz.Matrix(DPI / 72, DPI / 72)
+        mat = fitz.Matrix(dpi / 72, dpi / 72)
         pix = page.get_pixmap(matrix=mat)
 
         out_path = os.path.join(output_dir, f"page_{i+1:04d}.jpg")

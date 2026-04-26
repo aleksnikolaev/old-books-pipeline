@@ -465,15 +465,16 @@ async def verify_format2(
             report.matches.append(match)
             pages_matched.add(page_num)
 
-            if match.similarity >= 0.85:
+            from app.config import settings
+            if match.similarity >= settings.verify_high_confidence:
                 report.high_confidence += 1
-            elif match.similarity >= 0.50:
+            elif match.similarity >= settings.verify_needs_review:
                 report.needs_review += 1
             else:
                 report.no_match += 1
 
             # Auto-patch if enabled and good match
-            if auto_patch and match.similarity >= 0.70 and match.similarity < 0.95:
+            if auto_patch and match.similarity >= settings.verify_auto_patch and match.similarity < settings.canonical_patch_threshold:
                 _patch_page(f2_path, page_text, match, canonical_texts)
 
     report.pages_with_matches = len(pages_matched)
