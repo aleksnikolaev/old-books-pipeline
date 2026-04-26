@@ -500,6 +500,14 @@ UPLOAD_HTML = '''<!DOCTYPE html>
 
   <!-- Quality profiles -->
   <div class="profiles">
+    <div class="profile-card" data-quality="maximum" onclick="selectProfile(this)">
+      <h3>Maximum</h3>
+      <div class="desc">Claude Sonnet Vision — OCR + translation in one call. Best quality for complex pages.</div>
+      <div class="meta">
+        <div class="cost">$3-5 / 500 pg</div>
+        <div>~20-30 min</div>
+      </div>
+    </div>
     <div class="profile-card selected" data-quality="standard" onclick="selectProfile(this)">
       <h3>Standard</h3>
       <div class="desc">Kraken OCR (free, offline) + Claude Sonnet translation. Best value.</div>
@@ -508,19 +516,11 @@ UPLOAD_HTML = '''<!DOCTYPE html>
         <div>~25-30 min</div>
       </div>
     </div>
-    <div class="profile-card" data-quality="maximum" onclick="selectProfile(this)">
-      <h3>Maximum</h3>
-      <div class="desc">Vision AI — OCR + translation in one call. Best quality for complex pages.</div>
-      <div class="meta">
-        <div class="cost">$2-5 / 500 pg</div>
-        <div>~15-20 min</div>
-      </div>
-    </div>
     <div class="profile-card" data-quality="economy" onclick="selectProfile(this)">
       <h3>Economy</h3>
-      <div class="desc">Kraken OCR (free) + GPT-4o mini. Cheapest option, acceptable quality.</div>
+      <div class="desc">Kraken OCR (free, offline) + Claude Haiku translation. Cheapest option.</div>
       <div class="meta">
-        <div class="cost">$0.05-0.30 / 500 pg</div>
+        <div class="cost">$0.10-0.30 / 500 pg</div>
         <div>~20-25 min</div>
       </div>
     </div>
