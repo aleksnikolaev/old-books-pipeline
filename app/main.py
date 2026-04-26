@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 
 from app.config import Quality, QUALITY_INFO, settings
 from app.models import JobState, JobStatus
-from app.pipeline import is_busy, run_pipeline, validate_api_keys
+from app.pipeline import is_busy, run_pipeline, validate_api_keys, request_cancel
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger(__name__)
@@ -125,6 +125,22 @@ async def retry_job(job_id: str):
     logger.info(f"Job {job_id} retried")
 
     return {"job_id": job_id, "status": "queued"}
+
+
+@app.post("/api/cancel/{job_id}")
+async def cancel_job(job_id: str):
+    """Cancel a running job. Processed pages are preserved for resume."""
+    job = JobState.load(settings.jobs_dir, job_id)
+    if not job:
+        raise HTTPException(404, "Job not found")
+
+    if job.status in (JobStatus.DONE, JobStatus.ERROR, JobStatus.CANCELLED):
+        raise HTTPException(400, f"Job already finished (status: {job.status.value})")
+
+    request_cancel()
+    logger.info(f"Job {job_id} cancel requested")
+
+    return {"job_id": job_id, "status": "cancelling"}
 
 
 @app.get("/api/jobs")
@@ -498,32 +514,11 @@ UPLOAD_HTML = '''<!DOCTYPE html>
   <h1>OLD BOOKS PIPELINE</h1>
   <p class="subtitle">Upload a scanned book PDF &rarr; get a modern Russian translation as PDF</p>
 
-  <!-- Quality profiles -->
-  <div class="profiles">
-    <div class="profile-card" data-quality="maximum" onclick="selectProfile(this)">
-      <h3>Maximum</h3>
-      <div class="desc">Claude Sonnet Vision — OCR + translation in one call. Best quality for complex pages.</div>
-      <div class="meta">
-        <div class="cost">$3-5 / 500 pg</div>
-        <div>~20-30 min</div>
-      </div>
-    </div>
-    <div class="profile-card selected" data-quality="standard" onclick="selectProfile(this)">
-      <h3>Standard</h3>
-      <div class="desc">Kraken OCR (free, offline) + Claude Sonnet translation. Best value.</div>
-      <div class="meta">
-        <div class="cost">$0.50-1.00 / 500 pg</div>
-        <div>~25-30 min</div>
-      </div>
-    </div>
-    <div class="profile-card" data-quality="economy" onclick="selectProfile(this)">
-      <h3>Economy</h3>
-      <div class="desc">Kraken OCR (free, offline) + Claude Haiku translation. Cheapest option.</div>
-      <div class="meta">
-        <div class="cost">$0.10-0.30 / 500 pg</div>
-        <div>~20-25 min</div>
-      </div>
-    </div>
+  <!-- Quality profile (single) -->
+  <div style="background: white; border-radius: 12px; padding: 20px; margin-bottom: 24px; border: 2px solid #8b1a1a;">
+    <h3 style="color: #8b1a1a; margin-bottom: 8px;">Claude Sonnet Vision</h3>
+    <div style="font-size: 13px; color: #666; margin-bottom: 8px;">OCR + translation in one call. Best quality for Church Slavonic texts.</div>
+    <div style="font-size: 14px; color: #2c1810;"><b>$3-5</b> / 500 pages &middot; ~20-30 min</div>
   </div>
 
   <!-- Upload area -->
@@ -550,24 +545,20 @@ UPLOAD_HTML = '''<!DOCTYPE html>
       <div class="progress-bar" id="progressBar"></div>
     </div>
     <div class="progress-text" id="progressText"></div>
+    <button class="submit-btn" id="cancelBtn" onclick="cancelJob()" style="background:#c00;display:none;margin-top:16px;">Cancel</button>
     <div id="downloadArea"></div>
   </div>
 </div>
 
 <script>
 let selectedFile = null;
-let selectedQuality = 'standard';
+let selectedQuality = 'maximum';
+let activeJobId = null;
 
 const dropZone = document.getElementById('dropZone');
 const fileInput = document.getElementById('fileInput');
 const fileName = document.getElementById('fileName');
 const submitBtn = document.getElementById('submitBtn');
-
-function selectProfile(card) {
-  document.querySelectorAll('.profile-card').forEach(c => c.classList.remove('selected'));
-  card.classList.add('selected');
-  selectedQuality = card.dataset.quality;
-}
 
 function handleFile(file) {
   if (!file || !file.name.toLowerCase().endsWith('.pdf')) {
@@ -621,9 +612,22 @@ async function startUpload() {
 }
 
 function showProgress(jobId) {
+  activeJobId = jobId;
   const section = document.getElementById('progressSection');
   section.classList.add('visible');
+  document.getElementById('cancelBtn').style.display = 'block';
   pollStatus(jobId);
+}
+
+async function cancelJob() {
+  if (!activeJobId) return;
+  if (!confirm('Cancel processing? Processed pages will be saved.')) return;
+  try {
+    await fetch('/api/cancel/' + activeJobId, { method: 'POST' });
+    document.getElementById('cancelBtn').style.display = 'none';
+  } catch (e) {
+    alert('Cancel failed: ' + e.message);
+  }
 }
 
 async function pollStatus(jobId) {
@@ -631,6 +635,7 @@ async function pollStatus(jobId) {
   const barEl = document.getElementById('progressBar');
   const textEl = document.getElementById('progressText');
   const downloadEl = document.getElementById('downloadArea');
+  const cancelBtn = document.getElementById('cancelBtn');
 
   while (true) {
     try {
@@ -650,18 +655,26 @@ async function pollStatus(jobId) {
         downloadEl.innerHTML = `<a class="download-btn" href="/api/download/${jobId}">&#11015; Download PDF</a>`;
         submitBtn.textContent = 'Upload & Process';
         submitBtn.disabled = false;
+        cancelBtn.style.display = 'none';
+        activeJobId = null;
         return;
       }
 
-      if (data.status === 'error') {
-        statusEl.innerHTML = '<span class="error-text">Error: ' + (data.error || 'Unknown error') + '</span>';
+      if (data.status === 'error' || data.status === 'cancelled') {
+        const label = data.status === 'cancelled' ? 'Cancelled' : 'Error';
+        const msg = data.status === 'cancelled'
+          ? `Cancelled at page ${data.current_page}/${data.total_pages}. Cost: $${data.estimated_cost}`
+          : (data.error || 'Unknown error');
+        statusEl.innerHTML = `<span class="error-text">${label}: ${msg}</span>`;
         submitBtn.textContent = 'Upload & Process';
         submitBtn.disabled = false;
+        cancelBtn.style.display = 'none';
+        activeJobId = null;
         return;
       }
 
       barEl.style.width = pct + '%';
-      textEl.textContent = `Page ${data.current_page}/${data.total_pages} | Cost: $${data.estimated_cost} | ${data.quality}`;
+      textEl.textContent = `Page ${data.current_page}/${data.total_pages} | Cost: $${data.estimated_cost}`;
 
     } catch (e) {
       console.error('Poll error:', e);

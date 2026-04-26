@@ -21,10 +21,20 @@ logger = logging.getLogger(__name__)
 # Active job tracking (one at a time, race-safe)
 _pipeline_lock = asyncio.Lock()
 _active_job: str | None = None
+_cancel_requested: bool = False
 
 
 def is_busy() -> bool:
     return _pipeline_lock.locked()
+
+
+def request_cancel():
+    global _cancel_requested
+    _cancel_requested = True
+
+
+def is_cancelled() -> bool:
+    return _cancel_requested
 
 
 def validate_api_keys():
@@ -118,7 +128,9 @@ async def run_pipeline(job: JobState):
         job.save(settings.jobs_dir)
         return
 
+    global _cancel_requested
     async with _pipeline_lock:
+        _cancel_requested = False
         _active_job = job.job_id
         await _run_pipeline_inner(job)
 
@@ -229,6 +241,9 @@ async def _run_pipeline_inner(job: JobState):
                 return
 
             async with semaphore:
+                if _cancel_requested:
+                    return
+
                 try:
                     # OCR
                     logger.info(f"Job {job.job_id}: OCR page {page_num}/{total_pages}")
@@ -268,6 +283,13 @@ async def _run_pipeline_inner(job: JobState):
         batch_size = max_concurrent * 4
         failed_pages = []
         for batch_start in range(1, total_pages + 1, batch_size):
+            if _cancel_requested:
+                job.status = JobStatus.CANCELLED
+                job.step = f"Cancelled at page {job.current_page}/{total_pages}"
+                job.save(settings.jobs_dir)
+                logger.info(f"Job {job.job_id}: cancelled by user at page {job.current_page}")
+                return
+
             batch_end = min(batch_start + batch_size, total_pages + 1)
             tasks = [process_page(p) for p in range(batch_start, batch_end)]
             results = await asyncio.gather(*tasks, return_exceptions=True)

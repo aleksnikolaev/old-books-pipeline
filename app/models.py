@@ -18,6 +18,7 @@ class JobStatus(str, Enum):
     BUILDING_PDF = "building_pdf"
     DONE = "done"
     ERROR = "error"
+    CANCELLED = "cancelled"
 
 
 @dataclass
