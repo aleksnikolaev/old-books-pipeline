@@ -50,15 +50,15 @@ class Settings(BaseSettings):
 QUALITY_INFO = {
     Quality.MAXIMUM: {
         "name": "Maximum",
-        "description": "Vision AI (Claude/GPT-4o) — OCR + translation in one call",
+        "description": "Claude Sonnet Vision — OCR + translation in one call. Best quality.",
         "ocr": "vision_ai",
         "translate": None,  # included in OCR
-        "cost_per_500": "$2-5",
-        "time_per_500": "~15-20 min",
+        "cost_per_500": "$3-5",
+        "time_per_500": "~20-30 min",
     },
     Quality.STANDARD: {
         "name": "Standard",
-        "description": "Kraken OCR (free) + Claude Sonnet translation",
+        "description": "Kraken OCR (free, offline) + Claude Sonnet translation",
         "ocr": "kraken",
         "translate": "claude_sonnet",
         "cost_per_500": "$0.50-1.00",
@@ -66,10 +66,10 @@ QUALITY_INFO = {
     },
     Quality.ECONOMY: {
         "name": "Economy",
-        "description": "Kraken OCR (free) + GPT-4o mini translation",
+        "description": "Kraken OCR (free, offline) + Claude Haiku translation. Cheapest.",
         "ocr": "kraken",
-        "translate": "gpt4o_mini",
-        "cost_per_500": "$0.05-0.30",
+        "translate": "claude_haiku",
+        "cost_per_500": "$0.10-0.30",
         "time_per_500": "~20-25 min",
     },
 }

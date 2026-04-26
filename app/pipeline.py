@@ -93,15 +93,17 @@ def get_translate_provider(quality: Quality, book_type: BookType = BookType.GENE
         from app.translate import ClaudeHaikuTranslator
         return ClaudeHaikuTranslator(api_key=settings.anthropic_api_key, book_type=book_type)
 
-    # economy default → GPT-4o mini
-    if override == "gpt4o_mini" or (not override and quality == Quality.ECONOMY):
-        if settings.openai_api_key:
-            from app.translate import GPT4oMiniTranslator
-            return GPT4oMiniTranslator(api_key=settings.openai_api_key, book_type=book_type)
-        # Fallback to Claude Haiku
+    # economy default → Claude Haiku
+    if override == "claude_haiku" or (not override and quality == Quality.ECONOMY):
         if settings.anthropic_api_key:
             from app.translate import ClaudeHaikuTranslator
             return ClaudeHaikuTranslator(api_key=settings.anthropic_api_key, book_type=book_type)
+
+    # legacy: gpt4o_mini override still supported
+    if override == "gpt4o_mini":
+        if settings.openai_api_key:
+            from app.translate import GPT4oMiniTranslator
+            return GPT4oMiniTranslator(api_key=settings.openai_api_key, book_type=book_type)
 
     raise ValueError("No API key available for translation")
 
