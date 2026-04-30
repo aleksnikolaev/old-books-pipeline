@@ -23,7 +23,12 @@ JOB_MAX_AGE_HOURS = 24
 
 
 async def cleanup_old_jobs():
-    """Delete completed/errored jobs older than JOB_MAX_AGE_HOURS."""
+    """Delete DONE jobs older than JOB_MAX_AGE_HOURS.
+
+    ERROR and CANCELLED jobs are preserved indefinitely so that paid OCR results
+    can be reused for resume (pipeline skips pages where format2/page_NNNN.txt
+    already exists). Operator must prune them manually when no longer needed.
+    """
     while True:
         await asyncio.sleep(3600)  # check every hour
         try:
@@ -38,9 +43,9 @@ async def cleanup_old_jobs():
                 job = JobState.load(settings.jobs_dir, job_id)
                 if not job:
                     continue
-                if job.status in (JobStatus.DONE, JobStatus.ERROR) and job.created_at < cutoff:
+                if job.status == JobStatus.DONE and job.created_at < cutoff:
                     shutil.rmtree(job_dir, ignore_errors=True)
-                    logger.info(f"Cleaned up old job {job_id}")
+                    logger.info(f"Cleaned up old DONE job {job_id}")
         except Exception as e:
             logger.error(f"Cleanup error: {e}")
 
