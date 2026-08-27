@@ -110,6 +110,17 @@ Run it behind a reverse proxy or bind to loopback — there is no authentication
 - Kraken models are downloaded on first run into `models/`, which is gitignored.
 - A 479-page book at `standard` quality is a multi-hour job; the UI is built around long-running work, not request/response.
 
+## Fonts
+
+Bundled in `fonts/`, each under its own licence — the MIT licence of this repository does not apply to them.
+
+| Font | Used for | Author | Licence |
+|---|---|---|---|
+| **Ponomar** 1.302 | Church Slavonic transliteration | Aleksandr Andreev, Nikita Simmons and others — [Slavonic Computing Initiative](https://sci.ponomar.net/) | SIL Open Font License 1.1 — [`fonts/OFL-Ponomar.txt`](fonts/OFL-Ponomar.txt) |
+| **DejaVu Serif** | Modern Russian output | DejaVu Fonts project, from Bitstream Vera | [`fonts/LICENSE-DejaVu.txt`](fonts/LICENSE-DejaVu.txt) |
+
+Ponomar is the reason the transliterated output is readable at all: it carries the pre-reform glyph set, titlo diacritics and letter-numerals that general-purpose Cyrillic faces lack. Upstream: [slavonic/ponomar](https://github.com/slavonic/ponomar), [typiconman/fonts-cu](https://github.com/typiconman/fonts-cu).
+
 ## License
 
 MIT — see [LICENSE](LICENSE).
