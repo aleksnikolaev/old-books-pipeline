@@ -19,14 +19,18 @@ Kept in the transliteration: ъ, ь, ѣ, і, ѳ, ѵ. Everything else becomes the
 | ѵ with an accent or dots | и | `мѵ́ро`, `сѵнодъ`: keep ѵ, read as и. After а and е it is в: `Паѵелъ`, `Еѵангеліе` |
 | ꙑ, ъі | ы | |
 
-Accents, breathing marks and the paerok (a small mark that stands for ъ or ь between consonants) are not reproduced. Restore ъ or ь for the paerok only if the user asks for a strict transcription.
+Accents and breathing marks are not reproduced.
+
+Write **й** only where the page prints the short mark over и. Early books often have plain и there: `сеи`, `твои`, `архіереи`. Keep it.
+
+The paerok is a small mark above the line, like a hook or an apostrophe, that stands for a missing ъ or ь. At the end of a word write the letter: `сем` with a paerok = `семъ`. Inside a word write ъ before a vowel (`об’ятъ` = `объятъ`) and leave the mark out between consonants.
 
 ### Letters that are easy to confuse in semi-ustav
 
 - **и** looks like modern **н**, and **н** looks like Latin **N**. This is the most common mistake.
 - **ѣ**, **ъ** and **ь** differ only in the top: check for the crossbar.
 - **з** and **ѕ**, **ч** and **у**, **ц** and **ч**, **в** and **к** in worn type.
-- **ѳ** and **о**, **ѡ** and **ш**.
+- **ѳ** and **о**, **ѡ** and **ш**. In some early type **ѳ** has a wide bar with feet and looks like **д**: compare it with a sure д on the same page. Check names above all: `матѳеи`, `варѳоломеи`, `ѳома`.
 - **є** and **с**.
 - A decorated drop capital can be hard to recognize: work it out from the rest of the word, and mark it if two words are possible.
 
