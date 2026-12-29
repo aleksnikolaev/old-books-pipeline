@@ -1,0 +1,24 @@
+{
+	"name": "church-slavonic-reader",
+	"displayName": "Church Slavonic Reader",
+	"version": "1.0.0",
+	"description": "Transliterate and translate page images of early printed Church Slavonic books into modern Russian, with unclear places marked",
+	"author": {
+		"name": "Alex Nikolaev",
+		"url": "https://github.com/aleksnikolaev"
+	},
+	"icon": "./.claude-plugin/icon.png",
+	"repository": "https://github.com/aleksnikolaev/old-books-pipeline",
+	"documentationUrl": "https://github.com/aleksnikolaev/old-books-pipeline/blob/main/plugins/church-slavonic-reader/README.md",
+	"supportUrl": "https://github.com/aleksnikolaev/old-books-pipeline/issues",
+	"privacyPolicyUrl": "https://github.com/aleksnikolaev/old-books-pipeline/blob/main/plugins/church-slavonic-reader/PRIVACY.md",
+	"license": "MIT",
+	"keywords": [
+		"church-slavonic",
+		"old-books",
+		"transliteration",
+		"translation",
+		"cyrillic",
+		"liturgical-books"
+	]
+}

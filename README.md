@@ -110,6 +110,10 @@ Run it behind a reverse proxy or bind to loopback — there is no authentication
 - Kraken models are downloaded on first run into `models/`, which is gitignored.
 - A 479-page book at `standard` quality is a multi-hour job; the UI is built around long-running work, not request/response.
 
+## Claude plugin
+
+The reading rules are also packaged as a plugin for Claude, without the service: attach a page image and get a transliteration and a translation. See [`plugins/church-slavonic-reader`](plugins/church-slavonic-reader/README.md).
+
 ## Fonts
 
 Bundled in `fonts/`, each under its own licence — the MIT licence of this repository does not apply to them.

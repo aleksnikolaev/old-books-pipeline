@@ -1,0 +1,16 @@
+{
+	"$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+	"name": "old-books-pipeline",
+	"description": "Tools for reading early printed Church Slavonic books",
+	"owner": {
+		"name": "Alex Nikolaev",
+		"url": "https://github.com/aleksnikolaev"
+	},
+	"plugins": [
+		{
+			"name": "church-slavonic-reader",
+			"description": "Transliterate and translate page images of early printed Church Slavonic books into modern Russian",
+			"source": "./plugins/church-slavonic-reader"
+		}
+	]
+}
