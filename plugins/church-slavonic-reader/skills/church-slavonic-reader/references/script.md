@@ -7,7 +7,7 @@ Kept in the transliteration: ъ, ь, ѣ, і, ѳ, ѵ. Everything else becomes the
 | Printed | Write | Note |
 |---------|-------|------|
 | ѡ, ѽ, ꙍ | о | |
-| ѿ | от | One sign for the whole prefix or preposition: `ѿ` = `отъ` as a separate word, `от-` as a prefix |
+| ѿ | от | One sign for the whole prefix or preposition: as a preposition always `отъ`, also when it is printed together with the next word: `ѿлица` = `отъ лица`. As a prefix `от-`: `ѿвѣща` = `отвѣща` |
 | ѧ, ꙗ | я | |
 | ꙋ, оу, ѹ | у | |
 | є, ѥ | е | |
@@ -87,7 +87,7 @@ Cases that need context:
 - `прⷭ҇таѧ` and similar short forms can be `Пресвятая` or `Пречистая`. Compare with fuller spellings on the page. If there are none, mark it.
 - `аггелъ` written in full, without a titlo, often means a fallen angel. Keep `аггелъ` there.
 
-In endings a superscript letter usually closes the word: `вѣкѡⷨ` = `вѣкомъ`, `и҆ⷯ` = `ихъ`. Add the final ъ or ь that the grammar needs.
+In endings a superscript letter usually closes the word: `вѣкѡⷨ` = `вѣкомъ`, `и҆ⷯ` = `ихъ`. Add the final ъ or ь that the grammar needs, also in prepositions printed together with the next word: `преⷣнимъ` = `предъ нимъ`, `наⷣвсѣми` = `надъ всѣми`.
 
 ## Letter numerals
 
