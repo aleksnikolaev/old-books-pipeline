@@ -41,7 +41,7 @@
 
 Короткое описание:
 
-> Transliterate and translate page images of early printed Church Slavonic books into modern Russian, with unclear places marked
+> Read scans and photos of old Church Slavonic books (OCR for early printed Cyrillic): transliteration and translation into modern Russian. Перевод с церковнославянского по фото страницы.
 
 Примеры запросов:
 

@@ -2,9 +2,9 @@
 	"name": "church-slavonic-reader",
 	"displayName": "Church Slavonic Reader",
 	"version": "1.0.0",
-	"description": "Transliterate and translate page images of early printed Church Slavonic books into modern Russian, with unclear places marked",
+	"description": "Read scans and photos of old Church Slavonic books (OCR for early printed Cyrillic): transliteration and translation into modern Russian. Перевод с церковнославянского по фото страницы.",
 	"author": {
-		"name": "Alex Nikolaev",
+		"name": "Alex Nikolaev, NIKSOFT",
 		"url": "https://github.com/aleksnikolaev"
 	},
 	"icon": "./.claude-plugin/icon.png",
@@ -15,10 +15,13 @@
 	"license": "MIT",
 	"keywords": [
 		"church-slavonic",
+		"ocr",
 		"old-books",
+		"cyrillic",
 		"transliteration",
 		"translation",
-		"cyrillic",
+		"russian",
+		"paleography",
 		"liturgical-books"
 	]
 }
